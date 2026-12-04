@@ -19,7 +19,7 @@ pub struct Join {
 impl Join {
 	/// How much audio a group carries by default: a new group (one QUIC stream) every 100 ms, about
 	/// as much as a player conceals, so a lost group is concealed rather than half silent.
-	pub const DEFAULT: Duration = Duration::from_millis(100);
+	pub const DEFAULT: Duration = Duration::from_millis(20);
 
 	/// Roll groups once they carry `span` of audio. A zero span fills every group with its first packet.
 	pub fn new(span: Duration) -> Self {
