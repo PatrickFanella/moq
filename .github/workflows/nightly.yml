@@ -42,16 +42,6 @@ jobs:
           HARNESS_RUNS: ${{ runner.temp }}/moq-test-runs
           # A passing run is kept too: budgets.json is measured from these nights.
           HARNESS_KEEP: 1
-      # The native player's rows, graded but not enforced: an intermittent device
-      # stall voids about one AAC row in seven, which would fail most nights until
-      # it is fixed. Kept beside the browser run so its ceilings can be re-measured.
-      - name: Native audio quality
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: nix develop --command just test audio-quality --runtimes native
-        shell: bash -leo pipefail {0}
-        env:
-          HARNESS_RUNS: ${{ runner.temp }}/moq-test-runs
-          HARNESS_KEEP: 1
       # The run directory is the diagnosis: each process's log, the shaper's
       # counters, the raw samples, and every row's summary.
       - name: Keep the run

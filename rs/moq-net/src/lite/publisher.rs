@@ -5946,6 +5946,7 @@ impl TrackRun {
 				0,
 				0,
 			));
+			tracing::info!(requested = ?self.requested.start(), end = ?self.requested.end(), floor = self.floor, drop_floor = ?self.drop_floor(), first_start = ?self.first_start, "AQ-MEASURE update");
 		}
 		if !edited {
 			return;
@@ -6143,6 +6144,7 @@ impl TrackRun {
 			let untold: Vec<_> = record.untold(range).iter().cloned().collect();
 			for gap in untold {
 				self.track.record_mut().tell(gap.clone(), Report::Final);
+				self.aq.tag("owed", &gap);
 				self.buffer_hole(gap, hole.clone(), writer)?;
 			}
 		}
@@ -6532,6 +6534,7 @@ impl TrackRun {
 		if !cut.is_empty() && self.answer.emits_range() {
 			for inner in cut {
 				self.track.record_mut().tell(inner.clone(), Report::Final);
+				self.aq.tag("cut", &inner);
 				self.buffer_hole(inner, Hole::Skip, writer)?;
 			}
 			return Poll::Ready(Ok(ControlFlow::Continue(())));
@@ -6539,6 +6542,7 @@ impl TrackRun {
 		// One per step, each once the last one flushed: a start lowered over a long history owes a
 		// drop per run, which the subscriber's credit paces rather than a backlog buffered at once.
 		if let Some((range, hole)) = self.history.pop_front() {
+			self.aq.tag("history", &range);
 			self.buffer_hole(range, hole, writer)?;
 			return Poll::Ready(Ok(ControlFlow::Continue(())));
 		}
@@ -6573,6 +6577,7 @@ impl TrackRun {
 						}
 					}
 				};
+				self.aq.tag("dropped", &span);
 				self.buffer_hole(span, hole, writer)?;
 			}
 			return Poll::Ready(Ok(ControlFlow::Continue(())));
@@ -6985,6 +6990,7 @@ impl TrackRun {
 			false => range.start..self.track.span_end(range.end),
 		};
 		self.track.record_mut().tell(range.clone(), Report::Final);
+		self.aq.tag("forward", &range);
 		self.buffer_hole(range, hole, writer)?;
 		Ok(true)
 	}
@@ -7003,6 +7009,7 @@ impl TrackRun {
 		let gaps = self.track.record_mut().untold(range);
 		for gap in gaps.iter() {
 			self.track.record_mut().tell(gap.clone(), Report::Final);
+			self.aq.tag("drop_range", gap);
 			self.buffer_hole(gap.clone(), hole.clone(), writer)?;
 		}
 		Ok(!gaps.is_empty())
@@ -18826,6 +18833,15 @@ mod tests {
 struct AqMeasure(Option<(String, Duration, Duration, std::time::Instant, usize, usize)>);
 
 impl AqMeasure {
+	fn tag(&mut self, caller: &'static str, range: &Range<u64>) {
+		if let Some((_, _, _, at, drops, _)) = &self.0
+			&& at.elapsed() < Duration::from_millis(100)
+			&& *drops < 40
+		{
+			tracing::info!(caller, start = range.start, end = range.end, "AQ-MEASURE early drop");
+		}
+	}
+
 	fn count(&mut self) {
 		if let Some((_, _, _, at, drops, early)) = &mut self.0 {
 			*drops += 1;
