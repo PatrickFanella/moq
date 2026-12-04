@@ -5639,6 +5639,8 @@ struct TrackRun {
 	refused: Option<Error>,
 	// Where delivery starts, which SUBSCRIBE_START reports.
 	answer: Answer,
+	/// AQ-MEASURE (temporary): the drops sent since the last budget change.
+	aq: AqMeasure,
 	/// Before lite-07: the history an update named, told already, to go out as drops one per
 	/// step; see [`Self::name_history`].
 	history: VecDeque<(Range<u64>, Hole)>,
@@ -5819,6 +5821,7 @@ impl TrackRun {
 			steer_tx,
 			groups,
 			answer,
+			aq: AqMeasure::default(),
 			history: VecDeque::new(),
 			first_start: None,
 			scanned: 0..0,
@@ -5889,6 +5892,7 @@ impl TrackRun {
 		// Read first: the edit moves them.
 		let requested = self.requested.start();
 		let widest = (!self.ctx.version.has_ranges()).then(|| self.track.subscription().widest());
+		let aq_before = self.track.subscription().widest();
 		let edited = match upd.ranges {
 			lite::Applied::Edit {
 				retired,
@@ -5930,6 +5934,18 @@ impl TrackRun {
 			{
 				group.set_priority(crate::priority::group(priority, self.ctx.publisher));
 			}
+		}
+		let aq_after = self.track.subscription().widest();
+		if aq_after != aq_before {
+			self.aq.report();
+			self.aq.0 = Some((
+				format!("{:?}", self.ctx.version),
+				aq_before,
+				aq_after,
+				std::time::Instant::now(),
+				0,
+				0,
+			));
 		}
 		if !edited {
 			return;
@@ -7028,7 +7044,10 @@ impl TrackRun {
 				*held_narrowest = (*held_narrowest).min(asked);
 				held.insert(groups, hole);
 			}
-			_ => writer.buffer(&self.hole(groups, &hole))?,
+			_ => {
+				self.aq.count();
+				writer.buffer(&self.hole(groups, &hole))?
+			}
 		}
 		Ok(())
 	}
@@ -7057,6 +7076,7 @@ impl TrackRun {
 			return Ok(());
 		}
 		for (groups, hole) in held {
+			self.aq.count();
 			writer.buffer(&self.hole(groups, &hole))?;
 		}
 		self.release_held();
@@ -18797,5 +18817,41 @@ mod tests {
 		assert_eq!(groups.len(), 3);
 		assert!(groups[1].1 > groups[0].1, "the publisher's priority breaks the tie");
 		assert!(groups[2].1 > groups[1].1, "the subscriber's priority dominates");
+	}
+}
+
+/// AQ-MEASURE (temporary): the last budget change, when, and the drops sent since, in total and
+/// within 100 ms of it.
+#[derive(Default)]
+struct AqMeasure(Option<(String, Duration, Duration, std::time::Instant, usize, usize)>);
+
+impl AqMeasure {
+	fn count(&mut self) {
+		if let Some((_, _, _, at, drops, early)) = &mut self.0 {
+			*drops += 1;
+			if at.elapsed() < Duration::from_millis(100) {
+				*early += 1;
+			}
+		}
+	}
+
+	fn report(&mut self) {
+		if let Some((version, from, to, at, drops, early)) = self.0.take() {
+			tracing::info!(
+				version,
+				from_ms = from.as_millis() as u64,
+				to_ms = to.as_millis() as u64,
+				drops,
+				early,
+				lasted_ms = at.elapsed().as_millis() as u64,
+				"AQ-MEASURE budget change"
+			);
+		}
+	}
+}
+
+impl Drop for AqMeasure {
+	fn drop(&mut self) {
+		self.report();
 	}
 }
