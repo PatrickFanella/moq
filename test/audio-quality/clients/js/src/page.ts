@@ -25,6 +25,8 @@ const required = (name: string): string => {
 const watch = document.createElement("moq-watch") as MoqWatch;
 watch.setAttribute("url", required("url"));
 watch.setAttribute("name", required("broadcast"));
+// AQ-MEASURE (temporary): the players forced to lite-06; the publishers keep the lite-07 default.
+watch.setAttribute("versions", "moq-lite-06");
 // "auto" adapts, and is what every profile but the control runs. A fixed delay carries its unit:
 // the element rejects `delay="250"`.
 watch.setAttribute("delay", params.get("delay") ?? "auto");
