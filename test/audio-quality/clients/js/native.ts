@@ -82,6 +82,9 @@ const args = [
 	url,
 	"--connect-tls-fingerprint",
 	hash.trim(),
+	// AQ-MEASURE (temporary): the players forced to lite-06.
+	"--connect-version",
+	"moq-lite-06",
 	"--broadcast",
 	broadcast,
 	"play",
